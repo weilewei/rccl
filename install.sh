@@ -32,6 +32,7 @@ num_parallel_jobs=$(nproc)
 npkit_enabled=false
 openmp_test_enabled=false
 roctx_enabled=true
+spirv_enabled=false
 run_tests=false
 run_tests_all=false
 time_trace=false
@@ -55,6 +56,7 @@ function display_help()
     echo "       --enable-mscclpp        Build with MSCCL++ support"
     echo "       --enable-mscclpp-clip   Build MSCCL++ with clip wrapper on bfloat16 and half addition routines"
     echo "       --disable-roctx         Build without ROCTX logging"
+    echo "       --enable-spirv          Build for SPIR-V offload target (amdgcnspirv)"
     echo "    -f|--fast                  Quick-build RCCL (local gpu arch only, no backtrace, and collective trace support)"
     echo "    -h|--help                  Prints this help message"
     echo "    -i|--install               Install RCCL library (see --prefix argument below)"
@@ -84,7 +86,7 @@ function display_help()
 # check if we have a modern version of getopt that can handle whitespace and long parameters
 getopt -T
 if [[ "$?" -eq 4 ]]; then
-    GETOPT_PARSE=$(getopt --name "${0}" --options cdfhij:lprt --longoptions address-sanitizer,dependencies,debug,enable-code-coverage,enable_backtrace,disable-colltrace,disable-msccl-kernel,enable-mscclpp,fast,help,install,jobs:,local_gpu_only,amdgpu_targets:,no_clean,npkit-enable,log-trace,openmp-test-enable,roctx-enable,package_build,prefix:,rm-legacy-include-dir,run_tests_all,run_tests_quick,static,tests_build,time-trace,force-reduce-pipeline,generate-sym-kernels,verbose -- "$@")
+    GETOPT_PARSE=$(getopt --name "${0}" --options cdfhij:lprt --longoptions address-sanitizer,dependencies,debug,enable-code-coverage,enable_backtrace,disable-colltrace,disable-msccl-kernel,enable-mscclpp,fast,help,install,jobs:,local_gpu_only,amdgpu_targets:,no_clean,npkit-enable,log-trace,openmp-test-enable,roctx-enable,enable-spirv,package_build,prefix:,rm-legacy-include-dir,run_tests_all,run_tests_quick,static,tests_build,time-trace,force-reduce-pipeline,generate-sym-kernels,verbose -- "$@")
 else
     echo "Need a new version of getopt"
     exit 1
@@ -109,6 +111,7 @@ while true; do
          --enable-mscclpp)           mscclpp_enabled=true;                                                                             shift ;;
          --enable-mscclpp-clip)      enable_mscclpp_clip=true;                                                                         shift ;;
          --disable-roctx)            roctx_enabled=false;                                                                              shift ;;
+         --enable-spirv)             spirv_enabled=true;                                                                               shift ;;
     -f | --fast)                     build_local_gpu_only=true; collective_trace=false; msccl_kernel_enabled=false;                    shift ;;
     -h | --help)                     display_help;                                                                                     exit 0 ;;
     -i | --install)                  install_library=true;                                                                             shift ;;
@@ -170,9 +173,17 @@ check_exit_code( )
 
 # set RCCL-UnitTests path
 if [[ "${build_release}" == true ]]; then
-    unit_test_path="./build/release/test/rccl-UnitTests"
+    if [[ "${spirv_enabled}" == true ]]; then
+        unit_test_path="./build/spirv-release/test/rccl-UnitTests"
+    else
+        unit_test_path="./build/release/test/rccl-UnitTests"
+    fi
 else
-    unit_test_path="./build/debug/test/rccl-UnitTests"
+    if [[ "${spirv_enabled}" == true ]]; then
+        unit_test_path="./build/spirv-debug/test/rccl-UnitTests"
+    else
+        unit_test_path="./build/debug/test/rccl-UnitTests"
+    fi
 fi
 
 if [[ "${run_tests}" == true ]] && [[ -f "${unit_test_path}" ]]; then
@@ -187,9 +198,17 @@ fi
 # ensure a clean build environment
 if [[ "${clean_build}" == true ]]; then
     if [[ "${build_release}" == true ]]; then
-        rm -rf build/release
+        if [[ "${spirv_enabled}" == true ]]; then
+            rm -rf build/spirv-release
+        else
+            rm -rf build/release
+        fi
     else
-        rm -rf build/debug
+        if [[ "${spirv_enabled}" == true ]]; then
+            rm -rf build/spirv-debug
+        else
+            rm -rf build/debug
+        fi
     fi
 fi
 
@@ -198,9 +217,17 @@ mkdir -p build; cd build
 
 # Create and go to build type directory
 if [[ "${build_release}" == true ]]; then
-    mkdir -p release; cd release
+    if [[ "${spirv_enabled}" == true ]]; then
+        mkdir -p spirv-release; cd spirv-release
+    else
+        mkdir -p release; cd release
+    fi
 else
-    mkdir -p debug; cd debug
+    if [[ "${spirv_enabled}" == true ]]; then
+        mkdir -p spirv-debug; cd spirv-debug
+    else
+        mkdir -p debug; cd debug
+    fi
 fi
 
 # build type
@@ -233,6 +260,11 @@ fi
 # Build for specified GPU target(s) only
 if [[ ! -z "${build_amdgpu_targets}" ]]; then
     cmake_common_options="${cmake_common_options} -DGPU_TARGETS=${build_amdgpu_targets}"
+fi
+
+# Enable SPIR-V build mode
+if [[ "${spirv_enabled}" == true ]]; then
+    cmake_common_options="${cmake_common_options} -DBUILD_SPIRV=ON"
 fi
 
 # shared vs static

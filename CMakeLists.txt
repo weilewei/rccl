@@ -39,6 +39,7 @@ option(PROFILE                                 "Enable profiling"               
 option(TIMETRACE                               "Enable time-trace during compilation"          OFF)
 option(TRACE                                   "Enable additional tracing"                     OFF)
 option(FAULT_INJECTION                         "Enable fault injection"                        ON)
+option(BUILD_SPIRV                             "Build with SPIR-V offload target (amdgcnspirv)" OFF)
 
 # Default GPU architectures to build
 #==================================================================================================
@@ -77,6 +78,11 @@ endif()
 # Determine which GPU architectures to build for
 set(GPU_TARGETS "${DEFAULT_GPUS}" CACHE STRING "Target default GPUs if GPU_TARGETS is not defined.")
 
+# Override GPU targets when building for SPIR-V
+if (BUILD_SPIRV)
+  set(GPU_TARGETS "amdgcnspirv" CACHE STRING "Target SPIR-V offload architecture" FORCE)
+endif()
+
 # Modify GPU architectures for Address Sanitizer builds by appending "xnack+"
 if (BUILD_ADDRESS_SANITIZER)
   SET(amdgpu_targets "")
@@ -94,7 +100,10 @@ if (BUILD_ADDRESS_SANITIZER)
 endif()
 
 # Check if clang compiler can offload to GPU_TARGETS
-if (COMMAND rocm_check_target_ids)
+if (BUILD_SPIRV)
+  message(STATUS "Building for SPIR-V target: ${GPU_TARGETS}")
+  set(SUPPORTED_GPUS ${GPU_TARGETS})
+elseif (COMMAND rocm_check_target_ids)
   message(STATUS "Checking for ROCm support for GPU targets: " "${GPU_TARGETS}")
   rocm_check_target_ids(SUPPORTED_GPUS TARGETS ${GPU_TARGETS})
 else()
@@ -1144,6 +1153,12 @@ target_compile_options(rccl PRIVATE -Werror=deprecated-copy-with-user-provided-c
 target_compile_options(rccl PRIVATE -Wno-format-nonliteral)
 target_compile_options(rccl PRIVATE -Wno-unused-function)
 target_compile_options(rccl PRIVATE -fgpu-rdc)
+
+# When building for SPIR-V, explicitly set the offload architecture
+if (BUILD_SPIRV)
+  target_compile_options(rccl PRIVATE --offload-arch=amdgcnspirv)
+  target_link_options(rccl PRIVATE --offload-arch=amdgcnspirv)
+endif()
 
 ## Set RCCL compile and linker options for unit tests and code coverage
 if(ENABLE_CODE_COVERAGE)
